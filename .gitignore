@@ -68,3 +68,5 @@ yarn.lock
 /coverage
 
 .vscode/
+
+/example
