@@ -44,10 +44,10 @@ dependencies {
 
     implementation 'com.facebook.react:react-native:+'
     implementation 'com.google.code.gson:gson:2.10.1'
-    implementation 'io.fyno.kotlin-sdk:core:2.3.7'
-    implementation 'io.fyno.kotlin-sdk:callback:2.3.7'
-    implementation 'io.fyno.kotlin-sdk:pushlibrary:2.3.7'
-    implementation 'io.fyno.kotlin-sdk:kotlin-sdk:2.3.7'
+    implementation 'io.fyno.kotlin-sdk:core:3.0.0'
+    implementation 'io.fyno.kotlin-sdk:callback:3.0.0'
+    implementation 'io.fyno.kotlin-sdk:pushlibrary:3.0.0'
+    implementation 'io.fyno.kotlin-sdk:kotlin-sdk:3.0.0'
 }
 
 repositories {

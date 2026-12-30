@@ -2,9 +2,14 @@ import { NativeModules, Platform } from "react-native";
 
 const { FynoReactNative } = NativeModules;
 
-console.log("FynoReactNative in index.js =>", FynoReactNative);
-
-function initialise(workspaceId, integrationID, userId, version) {
+function initialise(
+  workspaceId,
+  integrationID,
+  userId,
+  version,
+  baseUrl,
+  callbackBaseUrl
+) {
   return new Promise((resolve, reject) => {
     try {
       const user = Platform.OS === "android" && userId === "" ? null : userId;
@@ -12,7 +17,9 @@ function initialise(workspaceId, integrationID, userId, version) {
         workspaceId,
         integrationID,
         user,
-        version || "live"
+        version || "live",
+        baseUrl || null,
+        callbackBaseUrl || null
       );
       resolve();
     } catch (err) {
@@ -21,20 +28,18 @@ function initialise(workspaceId, integrationID, userId, version) {
   });
 }
 
-function registerPush(
-  xiaomiApplicationId,
-  xiaomiApplicationKey,
-  pushRegion,
-  provider
-) {
+function registerPush(provider) {
+  // Accept the pre-6.0 call registerPush(xiaomiAppId, xiaomiAppKey, pushRegion, provider):
+  // Xiaomi support was removed, so only the last argument (provider) is used.
+  if (arguments.length > 1) {
+    console.warn(
+      "[Fyno] registerPush(xiaomiApplicationId, xiaomiApplicationKey, pushRegion, provider) is deprecated. Xiaomi is no longer supported; call registerPush(provider)."
+    );
+    provider = arguments[arguments.length - 1];
+  }
   return new Promise((resolve, reject) => {
     try {
-      FynoReactNative.registerPush(
-        xiaomiApplicationId,
-        xiaomiApplicationKey,
-        pushRegion || "INDIA",
-        provider
-      );
+      FynoReactNative.registerPush(provider);
       resolve();
     } catch (err) {
       reject(err);
@@ -137,7 +142,18 @@ function handleFynoNotification(remoteMessage) {
   });
 }
 
-export default FynoRN = {
+function getNotificationToken() {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const pushToken = await FynoReactNative.getNotificationToken();
+      resolve(pushToken);
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+const FynoRN = {
   initialise,
   registerPush,
   identifyUser,
@@ -148,9 +164,12 @@ export default FynoRN = {
   updateName,
   isFynoNotification,
   handleFynoNotification,
+  getNotificationToken,
 };
 
-module.exports = {
+export default FynoRN;
+
+export {
   initialise,
   registerPush,
   identifyUser,
@@ -161,4 +180,5 @@ module.exports = {
   updateName,
   isFynoNotification,
   handleFynoNotification,
+  getNotificationToken,
 };

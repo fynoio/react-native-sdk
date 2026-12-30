@@ -4,8 +4,12 @@ import fyno_push_ios
  
 @objc(FynoReactNative)
 class FynoReactNative: RCTEventEmitter {
-    private var listenerCounts: [String: Int] = [:]
-    
+    // Event state is only touched on the main thread.
+    private var hasListeners = false
+    /// Events that arrived before JS subscribed (e.g. the app was launched by tapping a notification).
+    private var pendingEvents: [(name: String, body: Any?)] = []
+    private static let maxPendingEvents = 20
+
     override init() {
         super.init()
 
@@ -30,28 +34,20 @@ class FynoReactNative: RCTEventEmitter {
     }
     
     let fynosdk = fyno.app
-    
-    private func emitEventWithRetry(notification: Notification, attempt: Int = 1, maxAttempts: Int = 3) {
-        DispatchQueue.main.async {
-            if self.listenerCounts[notification.name.rawValue, default: 0] > 0 {
-                // If listeners exist, send the event
-                self.sendEvent(withName: notification.name.rawValue, body: notification.object)
-            } else if attempt < maxAttempts {
-                // Retry with exponential backoff
-                let delay = pow(1.0, Double(attempt)) // Exponential backoff: 1^attempt seconds
-                print("No listeners for \(notification.name.rawValue). Retrying in \(delay) seconds (Attempt \(attempt))...")
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-                    self.emitEventWithRetry(notification: notification, attempt: attempt + 1, maxAttempts: maxAttempts)
-                }
-            } else {
-                // Max attempts reached, log a failure
-                print("Failed to emit \(notification.name.rawValue) after \(maxAttempts) attempts. No listeners registered.")
-            }
-        }
-    }
 
     @objc func handleNotificationEvent(notification: Notification) {
-        emitEventWithRetry(notification: notification)
+        let name = notification.name.rawValue
+        let body = notification.object
+        DispatchQueue.main.async {
+            if self.hasListeners {
+                self.sendEvent(withName: name, body: body)
+            } else {
+                self.pendingEvents.append((name, body))
+                if self.pendingEvents.count > Self.maxPendingEvents {
+                    self.pendingEvents.removeFirst()
+                }
+            }
+        }
     }
 
     open override func supportedEvents() -> [String] {
@@ -62,17 +58,19 @@ class FynoReactNative: RCTEventEmitter {
         ]
     }
 
-    override func addListener(_ eventName: String) {
-        super.addListener(eventName)
-        listenerCounts[eventName, default: 0] += 1
-        print("Added listener for \(eventName). Count: \(listenerCounts[eventName]!)")
+    // Called by React Native when the first JS listener is added / the last one is removed.
+    override func startObserving() {
+        DispatchQueue.main.async {
+            self.hasListeners = true
+            let queued = self.pendingEvents
+            self.pendingEvents.removeAll()
+            queued.forEach { self.sendEvent(withName: $0.name, body: $0.body) }
+        }
     }
-    
-    override func removeListeners(_ count: Double) {
-        super.removeListeners(count)
-        for eventName in supportedEvents() {
-            listenerCounts[eventName] = max((listenerCounts[eventName] ?? 0) - Int(count), 0)
-            print("Removed listener(s) from \(eventName). Count: \(listenerCounts[eventName]!)")
+
+    override func stopObserving() {
+        DispatchQueue.main.async {
+            self.hasListeners = false
         }
     }
     
@@ -81,9 +79,11 @@ class FynoReactNative: RCTEventEmitter {
         _ workspaceId: String,
         integrationID: String,
         distinctID: String,
-        version: String
+        version: String,
+        baseUrl: String?,
+        callbackBaseUrl: String?
     ) {
-        fynosdk.initializeApp(workspaceID: workspaceId, integrationID: integrationID, distinctId: distinctID, version: version){
+        fynosdk.initializeApp(workspaceID: workspaceId, integrationID: integrationID, distinctId: distinctID, version: version, baseURL: baseUrl, callbackBaseURL: callbackBaseUrl){
             initResult in
             switch initResult {
             case .success(_):
@@ -98,10 +98,7 @@ class FynoReactNative: RCTEventEmitter {
     
     @objc
     func registerPush(
-        _ xiaomiApplicationId:String,
-        xiaomiApplicationKey:String,
-        pushRegion:String,
-        provider: String
+        _ provider: String
     ) {
         let isAPNs = String.lowercased(provider)() == "apns" ? true : false
         fynosdk.registerPush(isAPNs: isAPNs) {
@@ -218,6 +215,16 @@ class FynoReactNative: RCTEventEmitter {
                 return
             }
         }
+    }
+    
+    @objc
+    func getNotificationToken(_ resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
+        let token = fynosdk.getPushNotificationToken()
+        if token.isEmpty {
+            reject("GET_PUSH_NOTIFICATION_FAILED", "NO PUSH TOKEN FOUND", nil)
+            return
+        }
+        resolve(token)
     }
     
     @objc

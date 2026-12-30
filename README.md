@@ -11,9 +11,7 @@ In order to get started, there are a few prerequisites that needs to be in place
 3. **React Native application:** A working React Native application in which you want to integrate the SDK.
 4. **iOS specific prerequisites:**
    1. **Apple developer account:** Required details are mentioned in [APNs Docs](https://docs.fyno.io/docs/push-apns).
-5. **Android specific prerequisites:**
-   1. **Xiaomi Setup:** Setup _Xiaomi Developer Account_ and create application in Xiaomi push console. You may refer to the [Mi Push Documentation](https://docs.fyno.io/docs/push-mi-push) for more details.
-6. **FCM prerequisites:**
+5. **FCM prerequisites:**
    1. **Firebase Setup:** Setup Firebase and create application in Firebase Console. You can refer to the [FCM Documentation](https://docs.fyno.io/docs/push-fcm) for more details.
    2. **Google Services File**Download the google-services.json(for Android) or GoogleService-Info.plist(for iOS) from Firebase console and place it in the root folder of the application as per [FCM Documentation for Android](https://firebase.google.com/docs/android/setup) or [FCM Documentation for iOS](https://firebase.google.com/docs/ios/setup).
 
@@ -39,9 +37,32 @@ To integrate the Fyno React Native Push SDK into your application, follow these 
 - Integration ID(Mandatory) - The ID of the integration created in [Fyno Integrations](https://app.fyno.io/integrations).
 - Distinct ID(Optional) - Unique identifier for your user (An [uuid](https://en.wikipedia.org/wiki/Universally_unique_identifier) is automatically generated if no value is passed).
 - Version(Optional) - Indicates the environment in which the user has to be created. Could be either **test** or **live**. (Default value is "live").
+- Base URL(Optional) - Base URL used for all profile, event and token calls, including the API version path (iOS default: `https://api.fyno.io/v2`). On Android this argument is ignored; use the manifest entry described below.
+- Callback Base URL(Optional, iOS only) - Base URL used for notification delivery callbacks. Scheme, host and port of the callback URL received in the notification are replaced, and any path in this URL is prepended. (Default: the received callback URL is used as is).
 
 ```javascript
-FynoReactNative.initialise(workspaceId, integrationID, userId, version);
+FynoReactNative.initialise(
+  workspaceId,
+  integrationID,
+  userId,
+  version,
+  baseUrl, // optional
+  callbackBaseUrl // optional, iOS only
+);
+```
+
+### Custom base URL
+
+**iOS:** instead of passing the URLs in code, you can set the `FynoBaseURL` and `FynoCallbackBaseURL` keys in your `Info.plist`. Add them to your Notification Service Extension's Info.plist as well, because the extension does not run `initialise`. Parameters take precedence over Info.plist.
+
+**Android:** by default the Android SDK talks to `https://api.fyno.io/v1`. To use a different endpoint, add the `io.fyno.sdk.BASE_URL` meta-data entry inside the `<application>` tag of your app's `android/app/src/main/AndroidManifest.xml`. The value must be an `https` URL.
+
+```xml
+<application ...>
+    <meta-data
+        android:name="io.fyno.sdk.BASE_URL"
+        android:value="https://your-proxy.example.com/v1" />
+</application>
 ```
 
 ## Identifying the User (should be called when you want to update previously created distinct ID or user name)
@@ -55,26 +76,13 @@ FynoReactNative.identifyUser(distinctId, userName);
 
 ## Registering Push Notifications with APNs or Google FCM
 
-- provider(Mandatory) - Use **apns** if [APNs](https://docs.fyno.io/docs/push-apns) is configured or **fcm** if [Google FCM](https://docs.fyno.io/docs/push-fcm) is configured in the integration.
+- provider(Mandatory) - Use **apns** if [APNs](https://docs.fyno.io/docs/push-apns) is configured or **fcm** if [Google FCM](https://docs.fyno.io/docs/push-fcm) is configured in the integration. Android supports FCM only.
 
 ```javascript
-FynoReactNative.registerPush("", "", "", provider);
+FynoReactNative.registerPush(provider);
 ```
 
-## Registering Push Notifications with Xiaomi Services (Only Android)
-
-- Xiaomi Application Id and Xiaomi Application Key are mandatory fields which can be found under the application registered at [Xiaomi Admin](https://admin.xmpush.xiaomi.com/)
-- Push Region(Mandatory) - Refers to the geographical region where push notifications are delivered.
-- provider(Mandatory) - Use **xiaomi**.
-
-```javascript
-FynoReactNative.registerPush(
-  xiaomiApplicationID,
-  xiaomiApplicationKey,
-  pushRegion,
-  provider
-);
-```
+> 🚧 Xiaomi push is no longer supported (removed in 6.0.0). The old `registerPush(xiaomiApplicationId, xiaomiApplicationKey, pushRegion, provider)` call still works but logs a deprecation warning and only uses `provider`.
 
 ## Merging User Profiles
 
@@ -103,6 +111,38 @@ FynoReactNative.resetUser();
 > 🚧 There are a few more configuration steps in order to enable iOS devices to receive push notifications.
 
 ## Getting your application ready
+
+### iOS native SDK and the CocoaPods trunk shutdown
+
+React Native links native iOS code through CocoaPods, so this package depends on the [Fyno iOS SDK](https://github.com/fynoio/ios-sdk) pod `fyno-push-ios` (`>= 4.1.0, < 5.0`). No action is needed for existing apps: `pod install` keeps resolving versions that were already published.
+
+CocoaPods trunk becomes read-only on **December 2, 2026**. Fyno iOS SDK releases after that date are published only as git tags (for Swift Package Manager). To use one of those releases, point the pod at the tag in your app's `ios/Podfile`:
+
+```ruby
+target 'YourApp' do
+  # ...
+  pod 'fyno-push-ios', :git => 'https://github.com/fynoio/ios-sdk.git', :tag => '4.1.0'
+end
+```
+
+Then run `cd ios && pod install`.
+
+### Optional: get the iOS SDK through Swift Package Manager
+
+Instead of the `fyno-push-ios` pod, this package can get the Fyno iOS SDK as a Swift package (React Native 0.75 or later, iOS 15 or later, Fyno iOS SDK 4.1.0 or later).
+
+1. At the top of your app's `ios/Podfile`, before the `target` block, add:
+
+   ```ruby
+   ENV['FYNO_IOS_SDK_SPM'] = '1'
+   ```
+
+   Then run `cd ios && pod install`. This package now depends on `https://github.com/fynoio/ios-sdk.git` through Swift Package Manager, and `fyno-push-ios` is no longer installed.
+
+2. In Xcode, add the same package to your app: **File › Add Package Dependencies…**, enter `https://github.com/fynoio/ios-sdk.git`, and add the `fyno` product to your app target with **Embed & Sign**. If you have a Notification Service Extension, add `fyno` to it as well with **Do Not Embed** (it uses the app's copy), and use `import fyno` there.
+
+`fyno` is a dynamic framework, so the app and the extension share one copy. Don't add the `fyno-push-ios` pod as well: both provide a `fyno_push_ios` module and the build fails.
+
 
 ### Step 1: Add capabilities in iOS application
 

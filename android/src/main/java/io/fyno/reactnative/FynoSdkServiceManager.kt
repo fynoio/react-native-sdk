@@ -12,10 +12,10 @@ import com.facebook.react.bridge.ReactMethod
 import com.facebook.react.bridge.ReadableMap
 import com.facebook.react.modules.core.DeviceEventManagerModule
 import io.fyno.callback.models.MessageStatus
+import io.fyno.core.FynoUser
 import io.fyno.kotlin_sdk.FynoSdk
 import io.fyno.pushlibrary.FynoPush
 import io.fyno.pushlibrary.helper.NotificationHelper.renderFCMMessage
-import io.fyno.pushlibrary.models.PushRegion
 import io.fyno.pushlibrary.notification.Actions
 import io.fyno.pushlibrary.notification.NotificationActionType
 import io.fyno.pushlibrary.notification.RawMessage
@@ -44,7 +44,7 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
     }
 
     private fun handleInitialIntent() {
-        val activity = currentActivity ?: return
+        val activity = reactApplicationContext.currentActivity ?: return
         val intent = activity.intent
         handleNotificationIntent(intent)
     }
@@ -62,13 +62,23 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
             .emit(eventName, params)
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
+    @ReactMethod
     fun initialise(
         workspaceId:String,
         integrationId:String,
         userId:String?,
         version:String,
+        baseUrl:String?,
+        callbackBaseUrl:String?,
     ) {
+        // The Kotlin SDK reads its base URL only from the io.fyno.sdk.BASE_URL manifest meta-data
+        // and has no callback base URL setting, so these arguments are not applied on Android.
+        if (!baseUrl.isNullOrEmpty() || !callbackBaseUrl.isNullOrEmpty()) {
+            Log.w(
+                "FynoReactNative",
+                "baseUrl and callbackBaseUrl are ignored on Android. Set io.fyno.sdk.BASE_URL in AndroidManifest.xml instead."
+            )
+        }
         try {
             FynoSdk.initialize(
                 this.reactApplicationContext.applicationContext,
@@ -82,26 +92,20 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
+    @ReactMethod
     fun registerPush(
-        xiaomiApplicationId:String,
-        xiaomiApplicationKey:String,
-        pushRegion:String,
-        provider:String,
+        provider:String?,
     ){
         try {
+            // The Kotlin SDK supports FCM only, so provider is not used on Android.
             FynoPush().showPermissionDialog(this.reactApplicationContext.applicationContext)
-            FynoSdk.registerPush(
-                xiaomiApplicationId,
-                xiaomiApplicationKey,
-                PushRegion.values().find { it.name == pushRegion },
-           )
+            FynoSdk.registerPush()
         } catch(e:Exception){
             println(e.toString())
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
+    @ReactMethod
     fun identify(
         uniqueId:String,
         userName:String,
@@ -116,7 +120,7 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
+    @ReactMethod
     fun updateName(
         userName:String,
     ){
@@ -129,7 +133,7 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
+    @ReactMethod
     fun registerInapp(
         inappIntegrationId:String,
     ){
@@ -142,7 +146,7 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
+    @ReactMethod
     fun mergeProfile(
         oldDistinctId:String,
         newDistinctId:String,
@@ -157,7 +161,7 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
+    @ReactMethod
     fun updateStatus(
         callbackURL:String,
         status:String,
@@ -175,7 +179,7 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
+    @ReactMethod
     fun resetUser(){
         try{
             FynoSdk.resetUser()
@@ -184,13 +188,14 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
         }
     }
 
-    @ReactMethod(isBlockingSynchronousMethod = true)
-    fun isFynoNotification(messageData: ReadableMap): Boolean {
-        return try {
+    @ReactMethod
+    fun isFynoNotification(messageData: ReadableMap, promise: Promise) {
+        try {
             val message = messageData.getMap("data")
-            message?.hasKey("fyno_push") == true
+            val isFyno = message?.hasKey("fyno_push") == true
+            promise.resolve(isFyno)
         } catch (e: Exception) {
-            false
+            promise.resolve(false)
         }
     }
 
@@ -327,6 +332,22 @@ class FynoSdkServiceManager(reactContext: ReactApplicationContext):ReactContextB
             promise.resolve(null)
         } catch (e: Exception) {
             promise.reject("HANDLE_NOTIFICATION_ERROR", e)
+        }
+    }
+
+    @ReactMethod
+    fun getNotificationToken(promise: Promise) {
+        try {
+            val token = FynoUser.getFcmToken()
+            if (token == "") {
+                promise.reject("GET_PUSH_TOKEN_ERROR", Error("No push token found"))
+                return
+            }
+
+            promise.resolve(token)
+        } catch (e: Exception) {
+            Log.e("TAG", "getNotificationToken: ",e )
+            promise.reject("GET_PUSH_TOKEN_ERROR", e)
         }
     }
 }
