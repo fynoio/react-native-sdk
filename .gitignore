@@ -68,3 +68,5 @@ yarn.lock
 /coverage
 
 .vscode/
+# Local sample app (see example/README.md)
+example/
